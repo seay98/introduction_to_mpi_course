@@ -12,6 +12,9 @@
 ]{geometry}
 \usepackage{titlesec}
 \usepackage{microtype}
+\usepackage{tikz}
+\usepackage{pgfplots}
+\pgfplotsset{compat=1.18}
 
 \setlength{\parindent}{0pt}
 \setlength{\parskip}{6pt}
@@ -31,14 +34,269 @@
 
 \section{Introduction}
 
+This exercise aims to parallelize a two-dimensional heat diffusion
+simulation using the Message Passing Interface (MPI) and evaluate
+its strong scaling performance on the Aion HPC cluster.
+
+% The heat diffusion equation is given by
+% \begin{equation}
+%     \frac{\partial u}{\partial t}
+%     = D \left(
+%     \frac{\partial^2 u}{\partial x^2}
+%     + \frac{\partial^2 u}{\partial y^2}
+%     \right),
+% \end{equation}
+% where $u(x,y,t)$ represents the temperature and $D$ is the
+% thermal diffusion coefficient.
+
+The simulation considers a square domain of size $L \times L$,
+with $L=1$ and $D=1$. The domain is discretized into
+$512 \times 512$ grid points with zero-temperature
+boundary conditions. The initial temperature follows a Gaussian
+distribution centered in the domain. An explicit finite difference
+scheme with a five-point method is used to evolve the temperature
+over 10,000 time steps.
+% , using
+% \begin{equation}
+%     \Delta t = \frac{0.124}{D}(\Delta x^2+\Delta y^2).
+% \end{equation}
+
+A serial implementation serves as the reference for validating
+the MPI results and measuring parallel speedup. The performance
+is evaluated using 1 to 128 MPI processes, focusing on execution
+time, parallel efficiency, and communication overhead.
 
 \section{Explanation of the parallelization}
 
+The computational domain is decomposed into a two-dimensional grid
+of MPI processes using \texttt{MPI\_Dims\_create} and
+\texttt{MPI\_Cart\_create}, with non-periodic boundaries.
+Each process is assigned a rectangular subdomain of size
+$N_x/P_x \times N_y/P_y$, where $P_x$ and $P_y$ are the
+dimensions of the process grid. Neighboring processes are
+identified using \texttt{MPI\_Cart\_shift}.
+
+\begin{figure}[htbp]
+  \centering
+  % Left: Domain decomposition
+  \begin{minipage}[t]{0.48\textwidth}
+    \centering
+    \resizebox{\linewidth}{!}{%
+      \begin{tikzpicture}[
+          transform shape,
+          font=\sffamily\scriptsize]
+        % 4x4 Cartesian process grid
+        \foreach \r in {0,...,3} {
+            \foreach \c in {0,...,3} {
+                \pgfmathtruncatemacro{\rank}{4*\r+\c}
+                \pgfmathtruncatemacro{\shade}{mod(\r+\c,2)}
+
+                \ifnum\shade=0
+                  \def\cellcolor{blue!10}
+                \else
+                  \def\cellcolor{blue!22}
+                \fi
+
+                \draw[fill=\cellcolor,draw=blue!65]
+                (\c,-\r) rectangle ++(1,-1);
+
+                \node[
+                  align=center,
+                  font=\tiny,
+                  inner sep=1pt]
+                at (\c+0.5,-\r-0.5)
+                {Rank \rank\\$128\times128$};
+              }
+          }
+
+        % Axes
+        \draw[->,thick] (-0.15,0) -- (-0.15,-4.2)
+        node[below] {$y$ (rows)};
+        \draw[->,thick] (0,-4.15) -- (4.3,-4.15)
+        node[right] {$x$ (columns)};
+
+        % Global grid label
+        \node[above] at (2,0.15)
+        {Global grid: $512\times512$};
+      \end{tikzpicture}%
+    }
+    \caption{2D domain decomposition with 16 MPI
+      processes ($4\times4$), excluding ghost cells.
+      Rank numbering is illustrative.}
+    \label{fig:domain_decomposition}
+  \end{minipage}
+  \hfill
+  % Right: Temperature distribution
+  \begin{minipage}[t]{0.48\textwidth}
+    \centering
+    \includegraphics[
+      width=\linewidth
+    ]{heat_2d.png}
+    \caption{The final temperature distribution obtained
+      from the 2D heat diffusion simulation.}
+    \label{fig:temperature}
+  \end{minipage}
+
+\end{figure}
+
+Each local subdomain includes an additional layer of ghost cells
+on all four sides to store boundary data from neighboring processes.
+At every time step, the processes exchange their boundary values
+using \texttt{MPI\_Sendrecv}. Horizontal rows are transferred
+directly, while non-contiguous vertical columns are communicated
+using a derived datatype created with \texttt{MPI\_Type\_vector}.
+
+After completing the boundary exchanges, each process independently
+updates its interior grid points using the five-point finite
+difference stencil. Two arrays are alternated at each time step
+to avoid overwriting values required for the computation.
+
+The initial and final average temperatures are calculated using
+\texttt{MPI\_Reduce}. Communication and computation times are
+measured separately using \texttt{MPI\_Wtime}. The execution time
+is determined by the maximum elapsed time across all processes,
+while communication and computation times are averaged over all
+MPI ranks.
 
 \section{Explanation of the scaling results}
 
+% The simulation was executed on the Aion HPC cluster using
+% 1, 2, 4, 8, 16, 32, 64, and 128 MPI processes, with a fixed
+% grid size of $512\times512$ and 10,000 time steps.
+% Each configuration was repeated three times, and the average
+% execution times were used for the strong scaling analysis.
 
-\section{Communication vs. Computation}
+All serial and MPI runs produced the same change in average
+temperature, $\Delta\bar{T}=-0.000151171528$, confirming
+consistency between the implementations at the reported
+precision.
+Table~\ref{tab:scaling} summarizes the timing and scaling
+results. The time of the serial implementation is $T_s=1.958435$ s.
 
+\begin{table}[htbp]
+  \centering
+  \caption{Strong scaling results averaged over three runs.
+    Comm. denotes the fraction of communication time.}
+  \label{tab:scaling}
+  \small
+  \begin{tabular}{r r r r r}
+    \hline
+    Ranks & Time (s) & Speedup & Eff. (\%) & Comm. (\%) \\
+    \hline
+    1     & 1.9658   & 1.00    & 99.62     & 0.04       \\
+    2     & 1.0252   & 1.91    & 95.52     & 3.58       \\
+    4     & 0.6076   & 3.22    & 80.58     & 17.55      \\
+    8     & 0.3430   & 5.71    & 71.37     & 28.62      \\
+    16    & 0.2056   & 9.53    & 59.54     & 43.53      \\
+    32    & 0.1186   & 16.51   & 51.59     & 51.20      \\
+    64    & 0.0979   & 20.01   & 31.26     & 69.65      \\
+    128   & 0.0835   & 23.45   & 18.32     & 74.46      \\
+    \hline
+  \end{tabular}
+\end{table}
+
+Figure~\ref{fig:speedup} shows that the speedup increases
+with the number of MPI processes but gradually deviates
+from ideal linear scaling. At 128 processes, the maximum
+speedup reaches 23.45, while the efficiency drops to 18.32\%.
+
+\begin{figure}[htbp]
+  \centering
+
+  % Figure 2: Speedup
+  \begin{minipage}[t]{0.48\textwidth}
+    \centering
+    \begin{tikzpicture}
+      \begin{axis}[
+          width=\linewidth,
+          height=4.5cm,
+          xlabel={MPI processes},
+          ylabel={Speedup},
+          xmode=log,
+          log basis x=2,
+          xtick={1,2,4,8,16,32,64,128},
+          grid=major,
+          tick label style={font=\tiny},
+          label style={font=\scriptsize},
+          legend style={font=\tiny},
+          legend pos=north west
+        ]
+        \addplot[blue,thick,mark=*] coordinates {
+            (1,0.996) (2,1.910) (4,3.223)
+            (8,5.710) (16,9.526) (32,16.508)
+            (64,20.005) (128,23.452)
+          };
+        \addlegendentry{Measured}
+
+        \addplot[red,dashed,thick] coordinates {
+            (1,1) (2,2) (4,4) (8,8)
+            (16,16) (32,32) (64,64) (128,128)
+          };
+        \addlegendentry{Ideal}
+      \end{axis}
+    \end{tikzpicture}
+    \caption{Strong scaling speedup on Aion.}
+    \label{fig:speedup}
+  \end{minipage}
+  \hfill
+  % Figure 3: Communication and Computation
+  \begin{minipage}[t]{0.48\textwidth}
+    \centering
+    \begin{tikzpicture}
+      \begin{axis}[
+          width=\linewidth,
+          height=4.5cm,
+          xlabel={MPI processes},
+          ylabel={Time fraction (\%)},
+          xmode=log,
+          log basis x=2,
+          xtick={1,2,4,8,16,32,64,128},
+          ymin=0, ymax=100,
+          grid=major,
+          tick label style={font=\tiny},
+          label style={font=\scriptsize},
+          legend style={
+              at={(0.5,1.03)},
+              anchor=south,
+              font=\tiny,
+              draw=none
+            },
+          legend columns=2
+        ]
+        \addplot[blue,thick,mark=*] coordinates {
+            (1,0.04) (2,3.58) (4,17.55)
+            (8,28.62) (16,43.53) (32,51.20)
+            (64,69.65) (128,74.46)
+          };
+        \addlegendentry{Communication}
+
+        \addplot[red,thick,mark=square*] coordinates {
+            (1,99.96) (2,96.42) (4,82.45)
+            (8,71.38) (16,56.47) (32,48.80)
+            (64,30.35) (128,25.54)
+          };
+        \addlegendentry{Computation}
+      \end{axis}
+    \end{tikzpicture}
+    \caption{Communication and computation fractions.}
+    \label{fig:communication_ratio}
+  \end{minipage}
+
+\end{figure}
+
+
+\section{Communication and Computation Analysis}
+
+Figure~\ref{fig:communication_ratio} show that computation time decreases
+significantly as the number of MPI processes increases, while
+communication time decreases much more slowly and fluctuates.
+Consequently, the percentage of communication time,
+rising from 0.04\% at one process
+to 74.46\% at 128 processes.
+
+At 32 processes, communication time already exceeds computation
+time. This growing communication overhead explains the decreasing
+parallel efficiency and limits the strong scaling performance
+of the implementation.
 
 \end{document}

@@ -28,7 +28,7 @@ int main(void) {
 
   const double dx = L / (cols + 1);
   const double dy = L / (rows + 1);
-  const double dt = 0.25 * dx * dx * dy * dy / (D * (dx * dx + dy * dy));
+  const double dt = 0.124 / D * (dx * dx + dy * dy);
   const double rx = D * dt / (dx * dx);
   const double ry = D * dt / (dy * dy);
 
@@ -90,7 +90,9 @@ int main(void) {
   for (int i = 1; i <= rows; i++) {
     for (int j = 1; j <= cols; j++) {
       sum += u[i * stride + j];
+      // printf("%10.5f\n", u[i * stride + j]);
     }
+    // printf("\n");
   }
   final_average_temperature = sum * dx * dy / (L * L);
   printf("Serial computation time: %.6f seconds\n", elapsed);

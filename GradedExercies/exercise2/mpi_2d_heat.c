@@ -48,7 +48,7 @@ int main(int argc, char* argv[]) {
   // Initial conditions
   const double dx = L / (N_GRID_POINTSX + 1);
   const double dy = L / (N_GRID_POINTSY + 1);
-  const double dt = 0.25 * dx * dx * dy * dy / (D * (dx * dx + dy * dy));
+  const double dt = 0.124 / D * (dx * dx + dy * dy);
   const double rx = D * dt / (dx * dx);
   const double ry = D * dt / (dy * dy);
   double local_sum = 0.0;
