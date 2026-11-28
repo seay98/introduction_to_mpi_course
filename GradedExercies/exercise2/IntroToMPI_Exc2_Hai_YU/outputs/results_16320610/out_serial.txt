@@ -1,0 +1,2 @@
+Serial computation time: 1.964370 seconds
+Temperature change: -0.000151171528

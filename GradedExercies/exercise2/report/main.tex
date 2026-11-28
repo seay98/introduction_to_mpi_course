@@ -5,17 +5,19 @@
 \usepackage{amsmath}
 \usepackage{amssymb}
 \usepackage[
-    left=3cm,
-    right=3cm,
-    top=2cm,
+    left=1cm,
+    right=1cm,
+    top=1cm,
     bottom=2cm
 ]{geometry}
 \usepackage{titlesec}
 \usepackage{microtype}
 \usepackage{tikz}
 \usepackage{pgfplots}
-\pgfplotsset{compat=1.18}
 
+\pgfplotsset{compat=1.18}
+\setlength{\textfloatsep}{6pt plus 2pt minus 2pt}
+\setlength{\intextsep}{6pt plus 2pt minus 2pt}
 \setlength{\parindent}{0pt}
 \setlength{\parskip}{6pt}
 \titlespacing{\subsection}{2em}{3.25ex plus 1ex minus .2ex}{1.5ex plus .2ex}
@@ -38,28 +40,26 @@ This exercise aims to parallelize a two-dimensional heat diffusion
 simulation using the Message Passing Interface (MPI) and evaluate
 its strong scaling performance on the Aion HPC cluster.
 
-% The heat diffusion equation is given by
-% \begin{equation}
-%     \frac{\partial u}{\partial t}
-%     = D \left(
-%     \frac{\partial^2 u}{\partial x^2}
-%     + \frac{\partial^2 u}{\partial y^2}
-%     \right),
-% \end{equation}
-% where $u(x,y,t)$ represents the temperature and $D$ is the
-% thermal diffusion coefficient.
+The heat diffusion equation is discretized using an
+finite difference scheme:
+
+\begin{equation}
+  u_{i,j}^{n+1} = u_{i,j}^{n}
+  + \frac{D\Delta t}{\Delta x^2}
+  \left(u_{i,j+1}^{n} - 2u_{i,j}^{n} + u_{i,j-1}^{n}\right)
+  + \frac{D\Delta t}{\Delta y^2}
+  \left(u_{i+1,j}^{n} - 2u_{i,j}^{n} + u_{i-1,j}^{n}\right).
+\end{equation}
 
 The simulation considers a square domain of size $L \times L$,
 with $L=1$ and $D=1$. The domain is discretized into
 $512 \times 512$ grid points with zero-temperature
 boundary conditions. The initial temperature follows a Gaussian
-distribution centered in the domain. An explicit finite difference
-scheme with a five-point method is used to evolve the temperature
-over 10,000 time steps.
-% , using
-% \begin{equation}
-%     \Delta t = \frac{0.124}{D}(\Delta x^2+\Delta y^2).
-% \end{equation}
+distribution,
+$u(x,y,0)=\exp\left(-\tfrac{(x-L/2)^2+(y-L/2)^2}{0.01}\right)$,
+centered in the domain.
+The temperature evolves over 10,000 time steps using
+$\Delta t=\frac{0.124}{D}(\Delta x^2+\Delta y^2)$.
 
 A serial implementation serves as the reference for validating
 the MPI results and measuring parallel speedup. The performance
@@ -160,138 +160,217 @@ MPI ranks.
 
 \section{Explanation of the scaling results}
 
-% The simulation was executed on the Aion HPC cluster using
-% 1, 2, 4, 8, 16, 32, 64, and 128 MPI processes, with a fixed
-% grid size of $512\times512$ and 10,000 time steps.
-% Each configuration was repeated three times, and the average
-% execution times were used for the strong scaling analysis.
+The simulation was executed on the Aion HPC cluster using
+1, 2, 4, 8, 16, 32, 64, and 128 MPI processes, with a fixed
+grid size of $512\times512$ and 10,000 time steps.
+Each configuration was repeated three times, and the average
+execution times were used for the strong scaling analysis.
 
+The average temperature is approximated using
+$\bar{T}(t)\approx\frac{\Delta x\Delta y}{L^2}
+  \sum_{i=1}^{512}\sum_{j=1}^{512}u_{i,j}(t)$.
 All serial and MPI runs produced the same change in average
 temperature, $\Delta\bar{T}=-0.000151171528$, confirming
 consistency between the implementations at the reported
 precision.
+The speedup is defined as $S(p)=T_s/T_p$, and the parallel
+efficiency as $E(p)=S(p)/p$, where $T_s=1.958435$ s is the
+average serial execution time and $T_p$ is the average
+execution time using $p$ MPI processes.
 Table~\ref{tab:scaling} summarizes the timing and scaling
-results. The time of the serial implementation is $T_s=1.958435$ s.
+results.
+
 
 \begin{table}[htbp]
   \centering
-  \caption{Strong scaling results averaged over three runs.
-    Comm. denotes the fraction of communication time.}
+  \caption{Scaling results averaged over three runs.}
   \label{tab:scaling}
-  \small
-  \begin{tabular}{r r r r r}
+
+  \footnotesize
+  % \setlength{\tabcolsep}{4pt}
+  % \renewcommand{\arraystretch}{0.85}
+
+  \begin{tabular}{@{}rrrrrrr@{}}
     \hline
-    Ranks & Time (s) & Speedup & Eff. (\%) & Comm. (\%) \\
+    Ranks   & Time (s)  & Comp. (s)  & Comm. (s) &
+    Speedup & Eff. (\%) & Comm. (\%)                                     \\
     \hline
-    1     & 1.9658   & 1.00    & 99.62     & 0.04       \\
-    2     & 1.0252   & 1.91    & 95.52     & 3.58       \\
-    4     & 0.6076   & 3.22    & 80.58     & 17.55      \\
-    8     & 0.3430   & 5.71    & 71.37     & 28.62      \\
-    16    & 0.2056   & 9.53    & 59.54     & 43.53      \\
-    32    & 0.1186   & 16.51   & 51.59     & 51.20      \\
-    64    & 0.0979   & 20.01   & 31.26     & 69.65      \\
-    128   & 0.0835   & 23.45   & 18.32     & 74.46      \\
+    1       & 1.9658    & 1.964502   & 0.000819  & 1.00  & 99.62 & 0.04  \\
+    2       & 1.0252    & 0.987938   & 0.036719  & 1.91  & 95.52 & 3.58  \\
+    4       & 0.6076    & 0.500568   & 0.106566  & 3.22  & 80.58 & 17.55 \\
+    8       & 0.3430    & 0.244507   & 0.098050  & 5.71  & 71.37 & 28.62 \\
+    16      & 0.2056    & 0.115866   & 0.089317  & 9.53  & 59.54 & 43.53 \\
+    32      & 0.1186    & 0.057692   & 0.060519  & 16.51 & 51.59 & 51.20 \\
+    64      & 0.0979    & 0.029568   & 0.067848  & 20.01 & 31.26 & 69.65 \\
+    128     & 0.0835    & 0.021140   & 0.061646  & 23.45 & 18.32 & 74.46 \\
     \hline
   \end{tabular}
 \end{table}
 
-Figure~\ref{fig:speedup} shows that the speedup increases
+
+
+Figure~\ref{fig:speedup} and Figure~\ref{fig:efficiency}
+shows that the speedup increases
 with the number of MPI processes but gradually deviates
-from ideal linear scaling. At 128 processes, the maximum
+from ideal linear scaling, and the efficiency decreases gradually.
+At 128 processes, the maximum
 speedup reaches 23.45, while the efficiency drops to 18.32\%.
 
 \begin{figure}[htbp]
   \centering
+  \makebox[\textwidth][c]{%
+    % Figure 2: Speedup
+    \begin{minipage}[t]{0.32\textwidth}
+      \centering
+      \vspace{0pt}
+      \begin{tikzpicture}
+        \begin{axis}[
+            width=\linewidth,
+            height=3.5cm,
+            scale only axis=false,
+            xlabel={MPI processes},
+            ylabel={Speedup},
+            xmode=log,
+            log basis x=2,
+            xtick={1,2,4,8,16,32,64,128},
+            grid=major,
+            tick label style={font=\tiny},
+            label style={font=\tiny},
+            legend style={
+                at={(0.5,1.03)},
+                anchor=south,
+                font=\tiny,
+                draw=none
+              },
+            legend columns=2
+          ]
+          \addplot[blue,thick,mark=*] coordinates {
+              (1,0.996) (2,1.910) (4,3.223)
+              (8,5.710) (16,9.526) (32,16.508)
+              (64,20.005) (128,23.452)
+            };
+          \addlegendentry{Measured}
 
-  % Figure 2: Speedup
-  \begin{minipage}[t]{0.48\textwidth}
-    \centering
-    \begin{tikzpicture}
-      \begin{axis}[
-          width=\linewidth,
-          height=4.5cm,
-          xlabel={MPI processes},
-          ylabel={Speedup},
-          xmode=log,
-          log basis x=2,
-          xtick={1,2,4,8,16,32,64,128},
-          grid=major,
-          tick label style={font=\tiny},
-          label style={font=\scriptsize},
-          legend style={font=\tiny},
-          legend pos=north west
-        ]
-        \addplot[blue,thick,mark=*] coordinates {
-            (1,0.996) (2,1.910) (4,3.223)
-            (8,5.710) (16,9.526) (32,16.508)
-            (64,20.005) (128,23.452)
-          };
-        \addlegendentry{Measured}
+          \addplot[red,dashed,thick] coordinates {
+              (1,1) (2,2) (4,4) (8,8)
+              (16,16) (32,32) (64,64) (128,128)
+            };
+          \addlegendentry{Ideal}
+        \end{axis}
+      \end{tikzpicture}
+      \caption{Strong scaling speedup.}
+      \label{fig:speedup}
+    \end{minipage}%
+    \hfill%
 
-        \addplot[red,dashed,thick] coordinates {
-            (1,1) (2,2) (4,4) (8,8)
-            (16,16) (32,32) (64,64) (128,128)
-          };
-        \addlegendentry{Ideal}
-      \end{axis}
-    \end{tikzpicture}
-    \caption{Strong scaling speedup on Aion.}
-    \label{fig:speedup}
-  \end{minipage}
-  \hfill
-  % Figure 3: Communication and Computation
-  \begin{minipage}[t]{0.48\textwidth}
-    \centering
-    \begin{tikzpicture}
-      \begin{axis}[
-          width=\linewidth,
-          height=4.5cm,
-          xlabel={MPI processes},
-          ylabel={Time fraction (\%)},
-          xmode=log,
-          log basis x=2,
-          xtick={1,2,4,8,16,32,64,128},
-          ymin=0, ymax=100,
-          grid=major,
-          tick label style={font=\tiny},
-          label style={font=\scriptsize},
-          legend style={
-              at={(0.5,1.03)},
-              anchor=south,
-              font=\tiny,
-              draw=none
-            },
-          legend columns=2
-        ]
-        \addplot[blue,thick,mark=*] coordinates {
-            (1,0.04) (2,3.58) (4,17.55)
-            (8,28.62) (16,43.53) (32,51.20)
-            (64,69.65) (128,74.46)
-          };
-        \addlegendentry{Communication}
+    % Figure 3: Parallel Efficiency
+    \begin{minipage}[t]{0.32\textwidth}
+      \centering
+      \vspace{0pt}
+      \begin{tikzpicture}
+        \begin{axis}[
+            width=\linewidth,
+            height=3.5cm,
+            scale only axis=false,
+            xlabel={MPI processes},
+            ylabel={Efficiency (\%)},
+            xmode=log,
+            log basis x=2,
+            xtick={1,2,4,8,16,32,64,128},
+            ymin=0, ymax=110,
+            grid=major,
+            tick label style={font=\tiny},
+            label style={font=\tiny},
+            legend style={
+                at={(0.5,1.03)},
+                anchor=south,
+                font=\tiny,
+                draw=none
+              },
+            legend columns=2
+          ]
+          \addplot[blue,thick,mark=*] coordinates {
+              (1,99.62) (2,95.52) (4,80.58)
+              (8,71.37) (16,59.54) (32,51.59)
+              (64,31.26) (128,18.32)
+            };
+          \addlegendentry{Measured}
 
-        \addplot[red,thick,mark=square*] coordinates {
-            (1,99.96) (2,96.42) (4,82.45)
-            (8,71.38) (16,56.47) (32,48.80)
-            (64,30.35) (128,25.54)
-          };
-        \addlegendentry{Computation}
-      \end{axis}
-    \end{tikzpicture}
-    \caption{Communication and computation fractions.}
-    \label{fig:communication_ratio}
-  \end{minipage}
+          \addplot[red,dashed,thick] coordinates {
+              (1,100) (2,100) (4,100) (8,100)
+              (16,100) (32,100) (64,100) (128,100)
+            };
+          \addlegendentry{Ideal}
+        \end{axis}
+      \end{tikzpicture}
+      \caption{Parallel efficiency.}
+      \label{fig:efficiency}
+    \end{minipage}%
+    \hfill%
 
+    % Figure 4: Communication vs Computation
+    \begin{minipage}[t]{0.32\textwidth}
+      \centering
+      \vspace{0pt}
+      \begin{tikzpicture}
+        \begin{axis}[
+            width=\linewidth,
+            height=3.5cm,
+            scale only axis=false,
+            xlabel={MPI processes},
+            ylabel={Time fraction (\%)},
+            xmode=log,
+            log basis x=2,
+            xtick={1,2,4,8,16,32,64,128},
+            ymin=0, ymax=100,
+            grid=major,
+            tick label style={font=\tiny},
+            label style={font=\tiny},
+            legend style={
+                at={(0.5,1.03)},
+                anchor=south,
+                font=\tiny,
+                draw=none
+              },
+            legend columns=2
+          ]
+          \addplot[blue,thick,mark=*] coordinates {
+              (1,0.04) (2,3.58) (4,17.55)
+              (8,28.62) (16,43.53) (32,51.20)
+              (64,69.65) (128,74.46)
+            };
+          \addlegendentry{Comm.}
+
+          \addplot[red,thick,mark=square*] coordinates {
+              (1,99.96) (2,96.42) (4,82.45)
+              (8,71.38) (16,56.47) (32,48.80)
+              (64,30.35) (128,25.54)
+            };
+          \addlegendentry{Comp.}
+        \end{axis}
+      \end{tikzpicture}
+      \caption{Communication and computation fractions.}
+      \label{fig:communication_ratio}
+    \end{minipage}%
+  }
 \end{figure}
 
 
 \section{Communication and Computation Analysis}
 
-Figure~\ref{fig:communication_ratio} show that computation time decreases
-significantly as the number of MPI processes increases, while
-communication time decreases much more slowly and fluctuates.
-Consequently, the percentage of communication time,
-rising from 0.04\% at one process
+As the number of MPI processes increases, each process handles
+a smaller subdomain. The computational workload is proportional
+to the subdomain area, $n_x n_y$, while the volume of boundary
+data exchanged is proportional to its perimeter,
+$2(n_x+n_y)$.
+
+The experimental results, illustrated in Table~\ref{tab:scaling}
+and Figure~\ref{fig:communication_ratio},
+show that computation time significantly decreases as the number
+of MPI processes increases, while
+communication time tends to increase. Though the communication
+time fluctuates and changes slowly,
+the percentage of communication time rises from 0.04\% at one process
 to 74.46\% at 128 processes.
 
 At 32 processes, communication time already exceeds computation

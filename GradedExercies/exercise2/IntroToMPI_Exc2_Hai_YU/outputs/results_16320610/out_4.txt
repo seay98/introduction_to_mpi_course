@@ -1,0 +1,5 @@
+Temperature change: -0.000151171528
+Average communication time per rank: 0.108127 seconds
+Average calculation time per rank: 0.500143 seconds
+Average total time: 0.608270 seconds
+Total execution time: 0.608773 seconds
